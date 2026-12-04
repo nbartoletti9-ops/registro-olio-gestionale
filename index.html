@@ -536,6 +536,8 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
 </script>
 <script>
 const VERSIONE = '8.1 · 04/12/2026';
+// aperto dal link dell'email «recupero password»: va letto subito, prima che la libreria di Supabase pulisca l'indirizzo
+const RECUPERO_PWD = /type=recovery/.test(location.hash + location.search);
 {
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -942,9 +944,10 @@ function vProfilo(m) {
   const P = [{ k: 'nome', l: 'Nome', req: 1 }, { k: 'cognome', l: 'Cognome', req: 1 }, { k: 'telefono', l: 'Telefono' }, { k: 'codice_fiscale', l: 'Codice fiscale', up: 1, re: /^[A-Z0-9]{16}$/ }];
   m.innerHTML = `<h2>Il mio profilo</h2><p class="sub">${esc(ST.me.email)} · ${esc(ruoloNome(ST.me.ruolo))}</p>
     <div class="card"><div class="grid">${P.map(f => fieldHtml(f, ST.me[f.k])).join('')}</div><div class="bar" style="margin:16px 0 0"><span class="sp"></span><button class="btn pri" id="pS">Salva</button></div></div>
-    <h3>Cambia password</h3><div class="card"><div class="grid"><div class="fld"><label for="pw1">Nuova password</label><input type="password" id="pw1" autocomplete="new-password"></div><div class="fld"><label for="pw2">Ripeti</label><input type="password" id="pw2" autocomplete="new-password"></div></div><div class="bar" style="margin:16px 0 0"><span class="sp"></span><button class="btn" id="pwS">Cambia password</button></div></div>`;
+    <h3 id="pwT">Cambia password</h3>${ST.recupero ? '<div class="note"><b>Scegli la nuova password.</b> Sei entrato dal link di recupero: scrivi qui la nuova password (almeno 8 caratteri) e premi «Cambia password».</div>' : ''}<div class="card"><div class="grid"><div class="fld"><label for="pw1">Nuova password</label><input type="password" id="pw1" autocomplete="new-password"></div><div class="fld"><label for="pw2">Ripeti</label><input type="password" id="pw2" autocomplete="new-password"></div></div><div class="bar" style="margin:16px 0 0"><span class="sp"></span><button class="btn" id="pwS">Cambia password</button></div></div>`;
+  if (ST.recupero) setTimeout(() => { const p = $('#pw1'); if (p) { p.scrollIntoView({ block: 'center' }); p.focus(); } }, 50);
   $('#pS').onclick = async () => { const { row, errs } = readFields(P, m); if (errs.length) return toast('Controlla: ' + errs.join(', '), true); const r = await run(() => ST.api.update('profili', ST.me.id, row), 'Profilo salvato'); if (r !== FAIL) ST.me = r; render(); };
-  $('#pwS').onclick = async () => { const a = $('#pw1').value; if (a.length < 8) return toast('Almeno 8 caratteri', true); if (a !== $('#pw2').value) return toast('Le due password non coincidono', true); await run(() => ST.api.auth.setPassword(a), 'Password cambiata'); $('#pw1').value = $('#pw2').value = ''; };
+  $('#pwS').onclick = async () => { const a = $('#pw1').value; if (a.length < 8) return toast('Almeno 8 caratteri', true); if (a !== $('#pw2').value) return toast('Le due password non coincidono', true); const r = await run(() => ST.api.auth.setPassword(a), 'Password cambiata'); if (r === FAIL) return; $('#pw1').value = $('#pw2').value = ''; if (ST.recupero) { ST.recupero = false; render(); } };
 }
 function vConnessione(m) {
   const c = getCfg(), preset = !!(window.__PRESET__ || {}).url;
@@ -1494,6 +1497,7 @@ async function boot() {
     }
     if (ST.me.stato !== 'attivo') return vWait();
     if (ST.uid !== ST.me.id) { Object.assign(ST, { uid: ST.me.id, view: 'aziende', az: null, tab: 'dati', stab: null, q: '', ufilter: 'in_attesa' }); }
+    if (ST.recupero) ST.view = 'profilo';
     if (isAdmin()) { try { pending = (await ST.api.list('profili', { stato: 'in_attesa' })).length; } catch {} }
     render(); avvConta();
   } catch (e) {
@@ -1508,7 +1512,8 @@ function start() {
     if (!window.supabase) return vConfig('Libreria Supabase non caricata');
     ST.api = makeApi(c.url, c.key);
   }
-  ST.api.auth.onChange && ST.api.auth.onChange((ev) => { if (ev === 'PASSWORD_RECOVERY') { ST.view = 'profilo'; toast('Scegli una nuova password in «Il mio profilo»'); } });
+  if (RECUPERO_PWD) { ST.recupero = true; try { history.replaceState(null, '', location.pathname); } catch {} }
+  ST.api.auth.onChange && ST.api.auth.onChange((ev) => { if (ev === 'PASSWORD_RECOVERY' && !ST.recupero) { ST.recupero = true; ST.view = 'profilo'; if (ST.me) render(); } });
   boot();
 }
 start();
